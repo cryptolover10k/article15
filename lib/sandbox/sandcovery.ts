@@ -94,9 +94,15 @@ class SandcoverySandbox implements Sandbox {
     return remotePath;
   }
 
-  /** Same mapping inside shell commands (all /work/... there are work paths). */
+  /**
+   * Same mapping inside shell commands and script text (all /work there
+   * are work paths). The lookahead catches the bare "/work" too — agent
+   * code often builds paths with os.path.join("/work", ...) or
+   * Path("/work"), where there is no trailing slash to split on — while
+   * leaving lookalikes like /workshop or /work-foo untouched.
+   */
   private translateCommand(cmd: string): string {
-    return cmd.split("/work/").join(`${this.home}/work/`);
+    return cmd.replace(/\/work(?![A-Za-z0-9_.-])/g, () => `${this.home}/work`);
   }
 
   async upload(localPath: string, remotePath: string): Promise<void> {
