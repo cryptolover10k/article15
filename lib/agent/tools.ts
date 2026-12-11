@@ -315,7 +315,10 @@ export async function executeToolCall(
         logResult,
       );
       const isParser = /pars/i.test(scriptName) || /pars/i.test(purpose);
-      if (isParser && result.exitCode === 0 && summaryLine) {
+      // A parser event must state a count ("214 ad-interest labels").
+      // Without the digit gate, a script that prints "File not found:
+      // ..." and exits 0 was announced as a parser success.
+      if (isParser && result.exitCode === 0 && /\d/.test(summaryLine)) {
         ctx.emitParser(scriptName, summaryLine);
         state.parserEvents.push({ script: scriptName, result: summaryLine });
       }
