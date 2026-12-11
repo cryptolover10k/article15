@@ -12,6 +12,7 @@
 import { Suspense, use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Report } from "@/lib/report";
+import { loadReportForJob } from "@/lib/client-report";
 import {
   buildLetter,
   letterItems,
@@ -44,6 +45,14 @@ function LetterClient({ jobId }: { jobId: string }) {
   useEffect(() => {
     let alive = true;
     async function load() {
+      // Same sessionStorage-first load as the report page: the API can
+      // 404 on serverless when it lands on another instance than the
+      // one that ran the job (lib/client-report.ts).
+      const stored = loadReportForJob(jobId);
+      if (stored) {
+        if (alive) setState({ kind: "ready", report: stored });
+        return;
+      }
       try {
         const res = await fetch(`/api/jobs/${jobId}/report`);
         const data = (await res.json().catch(() => ({}))) as {
