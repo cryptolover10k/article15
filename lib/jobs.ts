@@ -39,6 +39,14 @@ export interface JobEvent {
   message?: string;
   jobId?: string;
   fileCount?: number;
+  /**
+   * The finished report, on the "report" event only. The store is
+   * per-instance on serverless (see the header of this file), so a later
+   * GET /api/jobs/:id/report can 404 on another instance — the Checking
+   * screen saves this payload to sessionStorage and the report/letter
+   * pages read it there first (lib/client-report.ts).
+   */
+  report?: Report;
 }
 
 export interface InventoryItem {
