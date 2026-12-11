@@ -10,6 +10,8 @@
 import { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { Report } from "@/lib/report";
+import { saveReportForJob } from "@/lib/client-report";
 import { StepList, type StepItem } from "@/components/StepList";
 import { SandboxLog, type LogEntry } from "@/components/SandboxLog";
 
@@ -40,43 +42,59 @@ function CheckClient({ jobId }: { jobId: string }) {
   const [fileCount, setFileCount] = useState(0);
   const [logEntries, setLogEntries] = useState<LogEntry[]>([]);
   const seenSeqs = useRef(new Set<number>());
+  const sawEventRef = useRef(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const finishedRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
 
     async function init() {
-      let summary: JobSummary;
+      // The summary fetch can 404 on serverless even while the job is
+      // alive: the job lives in the memory of the instance that runs
+      // it, and this fetch may land on another one. Do not give up on
+      // a miss — open the SSE stream below, which reaches the warm
+      // instance, and let the watchdog decide.
+      let summary: JobSummary | null = null;
       try {
         const res = await fetch(`/api/jobs/${jobId}`);
-        if (!res.ok) {
-          if (alive) setNotFound(true);
-          return;
+        if (res.ok) {
+          summary = (await res.json()) as JobSummary;
         }
-        summary = (await res.json()) as JobSummary;
       } catch {
-        if (alive) setError("Could not reach the server. Check your connection and try again.");
-        return;
+        // Same as a miss: fall through to the stream.
       }
       if (!alive) return;
-      setCompany(summary.company);
-      setFileCount(summary.fileCount);
-      if (summary.status === "done") {
-        router.push(`/report/${jobId}`);
-        return;
-      }
-      if (summary.status === "error") {
-        setError(summary.error ?? "The check failed.");
-        return;
-      }
-      if (summary.status === "cancelled") {
-        setCancelled(true);
-        return;
+      if (summary) {
+        setCompany(summary.company);
+        setFileCount(summary.fileCount);
+        if (summary.status === "done") {
+          router.push(`/report/${jobId}`);
+          return;
+        }
+        if (summary.status === "error") {
+          setError(summary.error ?? "The check failed.");
+          return;
+        }
+        if (summary.status === "cancelled") {
+          setCancelled(true);
+          return;
+        }
       }
 
       const es = new EventSource(`/api/jobs/${jobId}/events`);
       eventSourceRef.current = es;
+      // Watchdog for the no-summary path: if no event arrives within
+      // 12 s the stream is not reaching the job either — show not-found.
+      if (!summary) {
+        watchdog = setTimeout(() => {
+          if (alive && !sawEventRef.current) {
+            es.close();
+            setNotFound(true);
+          }
+        }, 12_000);
+      }
       es.onmessage = (ev) => {
         let event: {
           seq: number;
@@ -92,6 +110,7 @@ function CheckClient({ jobId }: { jobId: string }) {
           script?: string;
           message?: string;
           fileCount?: number;
+          report?: Report;
         };
         try {
           event = JSON.parse(ev.data) as typeof event;
@@ -100,6 +119,7 @@ function CheckClient({ jobId }: { jobId: string }) {
         }
         if (seenSeqs.current.has(event.seq)) return;
         seenSeqs.current.add(event.seq);
+        sawEventRef.current = true;
         if (event.type === "step") {
           setCurrentStep(event.step ?? 1);
           setProgress(event.progress ?? 0);
@@ -145,6 +165,13 @@ function CheckClient({ jobId }: { jobId: string }) {
               result: event.result,
             },
           ]);
+        } else if (event.type === "report") {
+          // The report rides the stream so the report page does not
+          // have to win the per-instance lottery (see lib/jobs.ts).
+          if (event.report) {
+            saveReportForJob(jobId, event.report);
+            setCompany(event.report.company);
+          }
         } else if (event.type === "error") {
           finishedRef.current = true;
           es.close();
@@ -167,6 +194,7 @@ function CheckClient({ jobId }: { jobId: string }) {
     void init();
     return () => {
       alive = false;
+      if (watchdog) clearTimeout(watchdog);
       eventSourceRef.current?.close();
     };
   }, [jobId, router]);
