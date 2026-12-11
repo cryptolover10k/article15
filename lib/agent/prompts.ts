@@ -26,7 +26,8 @@ HOW TO WRITE A PARSER (the important part):
 - Files live under /work/export/ in the sandbox. An inventory path like tunewave_export/ads_targeting.dat is at /work/export/tunewave_export/ads_targeting.dat — open that exact path. Do not guess other roots (/sandbox, /mnt/data, or a home directory): they do not exist here.
 - peek the unknown file first. If it looks like length-prefixed strings, newline-delimited text, or another simple structure, write a Python parser that reads the file, counts the records, and prints ONE summary line, e.g. "214 ad-interest labels".
 - Name the script in your purpose, e.g. purpose "Write read_ads_targeting.py to parse ads_targeting.dat". The script is saved under that name and the run is shown to the user.
-- Then call record_category with the count and up to 3 examples.
+- Count records, not bytes or separators. A common format is 4-byte big-endian length prefixes: read 4 bytes as a big-endian integer N, then N bytes as one record, repeat to the end of the file — each record counts once. Never split on null bytes to count: the prefix bytes are mostly zeros, and splitting on them counts each record several times.
+- Sanity-check your count before recording it: count × (4 + average record length in bytes) should be close to the file size. If it is far off, your parser is miscounting — re-read the format, fix the parser, and run it again. Never record a count you have not sanity-checked.
 - If a file is genuinely unreadable (encrypted, corrupt), say so with record_evidence and move on. Do not guess counts.
 
 RULES:
