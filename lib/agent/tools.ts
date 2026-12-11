@@ -299,10 +299,20 @@ export async function executeToolCall(
         .filter(Boolean);
       const summaryLine =
         lines.find((l) => /\d/.test(l) && l.length <= 120) ?? lines[0] ?? "";
+      // On failure the log used to say only "exit 1", which hides the
+      // cause (live job 2026-12-11: the parser failed 4x and nobody could
+      // tell why). Show the last stderr line — usually the exception —
+      // capped, so the next live run names its own failure.
+      const stderrTail =
+        result.stderr.split("\n").map((l) => l.trim()).filter(Boolean).pop() ??
+        "";
+      const logResult =
+        summaryLine ||
+        `exit ${result.exitCode}${result.exitCode !== 0 && stderrTail ? `: ${stderrTail.slice(0, 140)}` : ""}`;
       ctx.emitLog(
         "run_python",
         scriptName,
-        summaryLine || `exit ${result.exitCode}`,
+        logResult,
       );
       const isParser = /pars/i.test(scriptName) || /pars/i.test(purpose);
       if (isParser && result.exitCode === 0 && summaryLine) {
