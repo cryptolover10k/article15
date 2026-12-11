@@ -11,7 +11,7 @@ import { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Report } from "@/lib/report";
-import { saveReportForJob } from "@/lib/client-report";
+import { saveReportForJob, loadReportForJob } from "@/lib/client-report";
 import { StepList, type StepItem } from "@/components/StepList";
 import { SandboxLog, type LogEntry } from "@/components/SandboxLog";
 
@@ -85,16 +85,22 @@ function CheckClient({ jobId }: { jobId: string }) {
 
       const es = new EventSource(`/api/jobs/${jobId}/events`);
       eventSourceRef.current = es;
-      // Watchdog for the no-summary path: if no event arrives within
-      // 12 s the stream is not reaching the job either — show not-found.
-      if (!summary) {
-        watchdog = setTimeout(() => {
-          if (alive && !sawEventRef.current) {
-            es.close();
+      // Watchdog: the stream normally replays history within a second
+      // of connecting. If no event arrives within 12 s it is not
+      // reaching the job (wrong serverless instance). Before showing
+      // not-found, check whether this tab already saved the finished
+      // report — revisiting /check after a done run should land on the
+      // report, not an expired error.
+      watchdog = setTimeout(() => {
+        if (alive && !sawEventRef.current) {
+          es.close();
+          if (loadReportForJob(jobId)) {
+            router.push(`/report/${jobId}`);
+          } else {
             setNotFound(true);
           }
-        }, 12_000);
-      }
+        }
+      }, 12_000);
       es.onmessage = (ev) => {
         let event: {
           seq: number;
@@ -319,7 +325,7 @@ function CheckClient({ jobId }: { jobId: string }) {
         Step {Math.max(currentStep, 1)} of 5
       </p>
       <h1 className="mt-4 font-display text-[40px] font-semibold leading-[1.1] tracking-[-0.02em] text-ink">
-        Checking {company || "your export"}&rsquo;s export
+        {company ? `Checking ${company}’s export` : "Checking your export"}
       </h1>
 
       <div
