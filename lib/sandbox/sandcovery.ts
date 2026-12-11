@@ -42,6 +42,14 @@
 //     <pwd>/work/... (see translatePath) and creates that dir at startup.
 //     The pipeline and the agent prompt keep saying /work/...; only the
 //     adapter knows the real path.
+//   - LIVE BUG 2026-12-11 22:07 WAT, first real job on Vercel: the path
+//     mapping covered the shell command and the file destination, but NOT
+//     /work/... literals INSIDE uploaded scripts. inventory.py opens
+//     "/work/inventory.json" and died at step 1 (no /work on Daytona).
+//     writeFile() now translates the text content too (same replacement
+//     as translateCommand). upload() still never rewrites bytes — the
+//     export zip goes through it. The agent's run_python code goes through
+//     writeFile, so its own parser gets the same fix.
 //   - deny_all on Daytona, proven live: DNS fails, curl fails (CONNECT
 //     tunnel 403), raw TCP connect() succeeds but transfers zero bytes
 //     (HTTP recv b'', TLS handshake EOF). No traffic leaves the sandbox.
@@ -136,10 +144,15 @@ class SandcoverySandbox implements Sandbox {
   }
 
   async writeFile(remotePath: string, content: string): Promise<void> {
+    // Text files only (scripts). The content can name /work/... paths
+    // itself — e.g. inventory.py opens "/work/inventory.json" — and those
+    // literals are NOT translated by translateCommand (it only sees the
+    // shell command). So translate them here, the same way. upload()
+    // takes raw bytes (the export zip) and must never be rewritten.
     await this.client.sandboxes.writeFile(
       this.id,
       this.translatePath(remotePath),
-      content,
+      this.translateCommand(content),
     );
   }
 
