@@ -230,7 +230,7 @@ export async function runUnpackJob(jobId: string): Promise<void> {
     if (job.cancelled) return;
     job.status = "done";
     job.doneAt = Date.now();
-    emit(job, { type: "report", jobId: job.id });
+    emit(job, { type: "report", jobId: job.id, report: job.report });
     emit(job, { type: "done", jobId: job.id, fileCount: job.fileCount });
   } catch (error) {
     if (job.cancelled) {
