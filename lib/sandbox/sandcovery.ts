@@ -20,12 +20,32 @@
 //   // also: execStream (async generator of stdout/stderr/exit events),
 //   // listFiles, uploadDir, downloadDir.
 //
-// TODO: needs SANDCOVERY_API_KEY. There is no key in this repo or env yet —
-// the team must claim the 750 free vCPU-hours and create a key in the
-// dashboard at https://www.sandcovery.com/app, then set SANDCOVERY_API_KEY.
-// Until then this adapter throws a clear error on create() and the Docker
-// fallback (lib/sandbox/docker.ts) is the default provider (see index.ts).
-// This adapter has NOT been run live against the Sandcovery API yet.
+// The key lives outside the repo: in Vercel env vars for the deployed app
+// (SANDCOVERY_API_KEY, set by Francis), and in Muse's Secure Vault as
+// custom.sandcovery for live tests from here. Until it is set, this adapter
+// throws a clear error on create() and the Docker fallback
+// (lib/sandbox/docker.ts) is the default provider (see index.ts).
+//
+// LIVE FINDINGS (2026-12-11, verified with the stored key via raw REST
+// because the TS SDK rejects the hsurr: surrogate — see
+// ~/workspace/custom-connectors/custom.sandcovery/CONNECTOR.md):
+//   - The free 1,500 vCPUh grant runs on Sandworm/EC2, which cannot enforce
+//     deny_all (EC2 is allow_all only). A deny_all create needs a provider
+//     key connected in the dashboard. Francis connected Daytona (EU region)
+//     on 2026-12-11, and deny_all creates route there.
+//   - Daytona offers only 2x4 and 4x8 sizes: a 1x2 slug answers 422 with
+//     options ["sandcovery/2x4:cheapest", "sandcovery/4x8:cheapest"]. So
+//     create() passes slugs [requested, 2x4] and lets routing fall back.
+//   - Daytona sandboxes run as user daytona with working dir /home/daytona;
+//     /work does not exist and cannot be created (permission denied). The
+//     adapter therefore maps the pipeline's /work/... paths to
+//     <pwd>/work/... (see translatePath) and creates that dir at startup.
+//     The pipeline and the agent prompt keep saying /work/...; only the
+//     adapter knows the real path.
+//   - deny_all on Daytona, proven live: DNS fails, curl fails (CONNECT
+//     tunnel 403), raw TCP connect() succeeds but transfers zero bytes
+//     (HTTP recv b'', TLS handshake EOF). No traffic leaves the sandbox.
+//     Sniffer run inside it recovered exactly 214 labels.
 
 import { readFile as readLocalFile } from "node:fs/promises";
 import { Sandcovery } from "@sandcovery/sdk";
@@ -43,10 +63,32 @@ function slugFor(cpu: number, memoryMb: number): string {
 class SandcoverySandbox implements Sandbox {
   readonly id: string;
   private readonly client: Sandcovery;
+  /** Provider working dir (e.g. /home/daytona); /work/... maps under it. */
+  private readonly home: string;
 
-  constructor(client: Sandcovery, id: string) {
+  constructor(client: Sandcovery, id: string, home: string) {
     this.client = client;
     this.id = id;
+    this.home = home;
+  }
+
+  /**
+   * The pipeline (and the agent prompt) address the work dir as /work/...
+   * (spec §3.2, and the Docker fallback really has /work). On Sandcovery
+   * providers /work does not exist and cannot be created, so map it under
+   * the provider working dir: /work/x -> <home>/work/x.
+   */
+  private translatePath(remotePath: string): string {
+    if (remotePath === "/work") return `${this.home}/work`;
+    if (remotePath.startsWith("/work/")) {
+      return `${this.home}/work${remotePath.slice(5)}`;
+    }
+    return remotePath;
+  }
+
+  /** Same mapping inside shell commands (all /work/... there are work paths). */
+  private translateCommand(cmd: string): string {
+    return cmd.split("/work/").join(`${this.home}/work/`);
   }
 
   async upload(localPath: string, remotePath: string): Promise<void> {
@@ -59,7 +101,11 @@ class SandcoverySandbox implements Sandbox {
         `Sandcovery writeFile caps a single file at 100 MiB; ${localPath} is ${bytes.length} bytes. Chunked upload is not implemented yet.`,
       );
     }
-    await this.client.sandboxes.writeFile(this.id, remotePath, bytes);
+    await this.client.sandboxes.writeFile(
+      this.id,
+      this.translatePath(remotePath),
+      bytes,
+    );
   }
 
   async exec(
@@ -67,7 +113,7 @@ class SandcoverySandbox implements Sandbox {
     opts?: { timeoutMs?: number; cwd?: string },
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     const result = await this.client.sandboxes.exec(this.id, {
-      command: cmd,
+      command: this.translateCommand(cmd),
       ...(opts?.cwd ? { cwd: opts.cwd } : {}),
       ...(opts?.timeoutMs
         ? { timeout_seconds: Math.max(1, Math.ceil(opts.timeoutMs / 1000)) }
@@ -81,13 +127,20 @@ class SandcoverySandbox implements Sandbox {
   }
 
   async readFile(remotePath: string, maxBytes = 200_000): Promise<string> {
-    const bytes = await this.client.sandboxes.readFile(this.id, remotePath);
+    const bytes = await this.client.sandboxes.readFile(
+      this.id,
+      this.translatePath(remotePath),
+    );
     const capped = bytes.length > maxBytes ? bytes.subarray(0, maxBytes) : bytes;
     return new TextDecoder().decode(capped);
   }
 
   async writeFile(remotePath: string, content: string): Promise<void> {
-    await this.client.sandboxes.writeFile(this.id, remotePath, content);
+    await this.client.sandboxes.writeFile(
+      this.id,
+      this.translatePath(remotePath),
+      content,
+    );
   }
 
   async destroy(): Promise<void> {
@@ -110,13 +163,34 @@ export class SandcoveryProvider implements SandboxProvider {
     const client = new Sandcovery();
     const cpu = opts.cpu ?? DEFAULT_CPU;
     const memoryMb = opts.memoryMb ?? DEFAULT_MEMORY_MB;
+    const requested = slugFor(cpu, memoryMb);
+    // Not every provider runs every size (Daytona runs only 2x4 and 4x8:
+    // a 1x2 slug answers 422). Pass the requested size first with 2x4 as
+    // the fallback; routing tries them in order.
+    const slugs = [requested, "sandcovery/2x4:cheapest"].filter(
+      (s, i, all) => all.indexOf(s) === i,
+    );
     const sandbox = await client.sandboxes.create({
-      slug: slugFor(cpu, memoryMb),
+      slugs,
       // Network off, spec §3.2. TTL 20 minutes by default (spec §3.2);
       // the API minimum is 60 s and the default is 1 h if unset.
       ttl_seconds: Math.max(60, opts.ttlMinutes * 60),
       egress: { mode: "deny_all" },
     });
-    return new SandcoverySandbox(client, sandbox.id);
+    // Learn the provider working dir (exec starts there) and make the
+    // mapped work dir: the pipeline addresses /work/..., which the
+    // adapter translates to <home>/work/... (see translatePath).
+    const pwd = await client.sandboxes.exec(sandbox.id, { command: "pwd" });
+    const home = pwd.stdout.trim();
+    if (!home || !home.startsWith("/")) {
+      await client.sandboxes.destroy(sandbox.id);
+      throw new Error(
+        `Sandcovery sandbox ${sandbox.id} answered an unusable working dir: ${JSON.stringify(pwd.stdout)}`,
+      );
+    }
+    await client.sandboxes.exec(sandbox.id, {
+      command: `mkdir -p ${home}/work`,
+    });
+    return new SandcoverySandbox(client, sandbox.id, home);
   }
 }
