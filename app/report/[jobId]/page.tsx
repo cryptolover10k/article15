@@ -15,6 +15,7 @@ import { ChecksTable } from "@/components/ChecksTable";
 import { MissingCard } from "@/components/MissingCard";
 import { HoldingTile } from "@/components/HoldingTile";
 import type { Report } from "@/lib/report";
+import { loadReportForJob } from "@/lib/client-report";
 import { headline, subline } from "@/lib/checks/score";
 
 const LAW_LABELS: Record<string, string> = {
@@ -37,6 +38,14 @@ function ReportClient({ jobId }: { jobId: string }) {
   useEffect(() => {
     let alive = true;
     async function load() {
+      // Prefer the copy the Checking screen saved from the SSE stream:
+      // the API can 404 on serverless when it lands on another
+      // instance than the one that ran the job (lib/client-report.ts).
+      const stored = loadReportForJob(jobId);
+      if (stored) {
+        if (alive) setState({ kind: "ready", report: stored });
+        return;
+      }
       try {
         const res = await fetch(`/api/jobs/${jobId}/report`);
         const data = (await res.json().catch(() => ({}))) as {
