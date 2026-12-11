@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens, spec §10.3. Light theme is the default; dark theme
+   switches on [data-theme="dark"] on <html>. */
+
+:root {
+  --bg: #f7f6f2;
+  --surface: #ffffff;
+  --surface-2: #fbfaf7;
+  --panel: #12161c;
+  --panel-inner: #1e242d;
+  --border: #e2e0d8;
+  --divider: #eeece6;
+  --border-strong: #c9c6bb;
+  --ink: #12161c;
+  --on-ink: #f7f6f2;
+  --text-2: #3b424c;
+  --muted: #5a616b;
+  --missing: #e4572e;
+  --missing-text: #b23f1c;
+  --btn-hover: #2a303a;
+}
+
+[data-theme="dark"] {
+  --bg: #0e1116;
+  --surface: #161b22;
+  --surface-2: #1b212a;
+  --panel: #1b212a;
+  --panel-inner: #252c36;
+  --border: #2a313b;
+  --divider: #222831;
+  --border-strong: #3e4652;
+  --ink: #edebe5;
+  --on-ink: #0e1116;
+  --text-2: #b9bfc8;
+  --muted: #959da8;
+  --missing: #e4572e;
+  --missing-text: #f08a6a;
+  --btn-hover: #d6d3cc;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans), sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  /* Focus: 2px orange outline, offset 1px, on everything focusable (spec §10.7). */
+  :focus-visible {
+    outline: 2px solid var(--missing);
+    outline-offset: 1px;
+  }
+
+  /* prefers-reduced-motion (spec §10.7): no animation anywhere. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* Dark ink panels get a 1px border in dark theme (spec §10.3). */
+  [data-theme="dark"] .panel-bordered {
+    border: 1px solid #2a313b;
+  }
+}
+
+/* Print stylesheet for the report (spec §10.5 screen 3): window.print()
+   is the v1 PDF download. Hide the header and on-screen actions, keep
+   the status squares' colours. */
+@media print {
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
