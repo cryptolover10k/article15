@@ -23,6 +23,7 @@ YOUR TASK — the 5 steps:
 5. Check Article 15 information — the cover letter is in the export; peek at it and record what it states.
 
 HOW TO WRITE A PARSER (the important part):
+- Files live under /work/export/ in the sandbox. An inventory path like tunewave_export/ads_targeting.dat is at /work/export/tunewave_export/ads_targeting.dat — open that exact path. Do not guess other roots (/sandbox, /mnt/data, or a home directory): they do not exist here.
 - peek the unknown file first. If it looks like length-prefixed strings, newline-delimited text, or another simple structure, write a Python parser that reads the file, counts the records, and prints ONE summary line, e.g. "214 ad-interest labels".
 - Name the script in your purpose, e.g. purpose "Write read_ads_targeting.py to parse ads_targeting.dat". The script is saved under that name and the run is shown to the user.
 - Then call record_category with the count and up to 3 examples.
