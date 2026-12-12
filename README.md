@@ -4,7 +4,7 @@
 
 **Did they send you all your data?**
 
-> **Demo (planned, not live yet):** https://article15.govmind.xyz — the subdomain is confirmed but nothing is deployed there yet. Demo video: TODO (recorded in Milestone Sun 12:00–15:00).
+> **Live demo:** https://article15.govmind.xyz — use the "Try it with a sample export" button, no account needed. **Demo video:** https://youtu.be/TUgDkQMAxME
 
 ## The problem
 
