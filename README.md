@@ -62,7 +62,7 @@ The deterministic checks (the LLM gathers evidence; rules in `lib/checks/` decid
 
 The export is untrusted input — a ZIP from a company could contain anything. Article 15 never opens it on the API server. It runs in a Sandcovery sandbox with no network access and a 20-minute TTL, where the agent can unzip it, parse it, and even write and run its own Python parser for a format it has never seen (the demo moment: an unknown binary file turns into 214 recovered ad-interest labels). The sandbox is destroyed when the check ends, on cancel, or on timeout.
 
-The sandbox is hidden behind `lib/sandbox/` (`types.ts` → `sandcovery.ts` / `docker.ts`, selected with `SANDBOX_PROVIDER`), so a local Docker fallback can be swapped in if the sponsor API misbehaves during the demo. The Sandcovery adapter uses the real TypeScript SDK (`@sandcovery/sdk` 0.43.0, docs at https://www.sandcovery.com/docs/quickstart): `sandboxes.create({ slug: "sandcovery/1x2:cheapest", ttl_seconds: 1200, egress: { mode: "deny_all" } })`, `sandboxes.exec`, `sandboxes.writeFile` / `readFile`, `sandboxes.destroy`. See `lib/sandbox/sandcovery.ts` for the verified method names and the TODO (it needs `SANDCOVERY_API_KEY`; up to 750 free vCPU-hours per team).
+The sandbox is hidden behind `lib/sandbox/` (`types.ts` → `sandcovery.ts` / `docker.ts`, selected with `SANDBOX_PROVIDER`), so a local Docker fallback can be swapped in if the sponsor API misbehaves during the demo. The Sandcovery adapter uses the real TypeScript SDK (`@sandcovery/sdk` 0.43.0, docs at https://www.sandcovery.com/docs/quickstart) with `egress: { mode: "deny_all" }` and a 20-minute TTL; `create()` passes the requested size first with `sandcovery/2x4:cheapest` as a fallback, because some providers answer 422 for a 1x2 slug. `deny_all` was verified live on Sandcovery (Daytona, EU): DNS and outbound HTTP fail inside the sandbox while the agent still recovers the 214 labels, and the sandbox is destroyed cleanly afterwards.
 
 ## Privacy
 
@@ -82,7 +82,7 @@ The sandbox is hidden behind `lib/sandbox/` (`types.ts` → `sandcovery.ts` / `d
 - Checks depend on what the company sent: an item is "unclear" when the export gives no evidence either way.
 - **Milestone 4 scope:** the follow-up letter (template in `lib/letter/template.ts`, `POST /api/jobs/:id/letter`, letter screen at `/report/[jobId]/letter` — neutral/firm tones, per-item checkboxes with renumbering, live re-render until the user edits the body by hand, copy / mailto: / download as .txt, reply-due card), dark theme verified in a real browser, mobile pass at 390 px (sticky draft bar, "Missing or unclear" list, header menu button), error states, and the accessibility pass (real elements, text labels on every status, 2 px orange focus, `aria-live` on steps and log, `prefers-reduced-motion`).
 - **Sandbox proven on the VPS (2026-12-11, Docker 29.9.2):** the Docker fallback was run live on the VPS in throwaway `--network none` containers — `python3 -V` → Python 3.12.16, DNS/connect fails inside the container, and the seed `ads_targeting.dat` parsed in the container recovered exactly **214** ad-interest labels. The first attempt failed at `docker cp` because `python:3.12-slim` has no `/work` directory; `lib/sandbox/docker.ts` now `mkdir -p`s the destination's parent dir before copying. Deploy note: the adapter invokes plain `docker`, and on the VPS the `ubuntu` user needs sudo/docker-group access to the daemon socket — arrange that at deploy time.
-- **Live agent run still not done:** no OpenAI key and no Sandcovery key exist in this environment, so the full pipeline (sandbox + live agent + real 16-row seed report + letter) has never run end to end. When no OpenAI key is set, the pipeline runs the deterministic path only (built-in parsers + a binary sniffer fallback for unknown files, logged as such) and says so in the report's notes — a live agent run is never faked.
+- **Live in production:** the deployment at https://article15.govmind.xyz runs with OpenAI and Sandcovery configured, and the demo video is a real screen recording of a live sample run — the agent writes its own parser inside the network-off sandbox and recovers the 214 labels. Running locally without an OpenAI key, the pipeline falls back to the deterministic path only (built-in parsers + a binary sniffer fallback for unknown files, logged as such) and says so in the report's notes — a live agent run is never faked.
 - **Vercel deployment limits (see [docs/DEPLOY.md](docs/DEPLOY.md)).** The app is built for Vercel, but serverless changes three spec claims:
   - **Uploads are capped at 4 MB on the Vercel deployment, not 2 GB.** Vercel rejects any request body over 4.5 MB on every plan (413 `FUNCTION_PAYLOAD_TOO_LARGE`); the 20 MiB opt-in needs 4 GB Performance memory, which Hobby cannot select. The cap is `NEXT_PUBLIC_MAX_UPLOAD_MB` (default 2 GB locally / on a VPS), and the deployed form shows the real cap. The sample export is unaffected — it is generated at build time and read from disk server-side.
   - **A job lives in one function instance's memory.** The job store is an in-memory `Map` (spec §3.1). On Vercel, the POST that creates a job and the SSE request that follows it can land on different function instances, in which case the check reads as expired / not found. In practice the demo usually works — Fluid Compute keeps the instance warm and a single browser's requests tend to route to it — but it is not guaranteed. The durable fix after the hackathon is a shared store (e.g. Redis/KV); the spec's in-memory store is kept for v1.
@@ -104,10 +104,10 @@ Environment (see `.env.example`):
 
 | Variable | Meaning |
 |---|---|
-| `OPENAI_API_KEY` | OpenAI key (same key as GovMind; it lives in GovMind's Render env and cannot be read back — supply it via secure entry or paste it into the host's env at deploy time) |
+| `OPENAI_API_KEY` | OpenAI key — set it in the host's env at deploy time, never in the repo |
 | `OPENAI_MODEL` | Model name, default `gpt-4o` (env-overridable to `gpt-4o-mini`) |
 | `SANDBOX_PROVIDER` | `sandcovery` or `docker` (default when unset: `docker`) |
-| `SANDCOVERY_API_KEY` | Sandcovery key from https://www.sandcovery.com/app (claim the 750 free vCPU-hours first) |
+| `SANDCOVERY_API_KEY` | Sandcovery key from https://www.sandcovery.com/app |
 | `APP_BASE_URL` | Public base URL of the deployment, e.g. `https://article15.govmind.xyz` |
 
 ```sh
@@ -117,7 +117,7 @@ npm run seed -- --small  # tiny 10-file fixture in seed/fixture/ for fast local 
 npm test               # unit tests (zip safety, checks engine, policy, redaction — node:test, no dependencies)
 ```
 
-Deploying to Vercel: see [docs/DEPLOY.md](docs/DEPLOY.md) — it covers the env vars, the custom domain, the seed-at-build-time step, and the Vercel limits above. Nothing is deployed yet; do not push to GitHub or create the Vercel project without Francis's go-ahead.
+Deployed on Vercel at https://article15.govmind.xyz. See [docs/DEPLOY.md](docs/DEPLOY.md) for the env vars, the custom domain, the seed-at-build-time step, and the Vercel limits above.
 
 ## Team, licence, hackathon
 
