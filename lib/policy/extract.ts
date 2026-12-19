@@ -9,6 +9,10 @@
 // take its numbered h3 subsections (§3.1, §3.2, …) — each heading is a
 // data type and its first paragraph is the quote. If the policy has no
 // numbered subsections, fall back to the list items under that section.
+// Heading variants ("Data we collect", "Information we collect",
+// "What we collect") are accepted too — requiring the exact seed
+// phrasing made the whole comparison silently disappear on a common
+// heading (50-scenario feedback, finding C03).
 
 export interface PolicyItem {
   id: string;
@@ -125,7 +129,9 @@ export function extractPolicy(html: string): ExtractedPolicy {
   const collectIdx = sections.findIndex(
     (s) =>
       s.level === 2 &&
-      /what (data|information) (we |you )?collect/i.test(s.heading),
+      /(what|the) (data|information) (we |you )?collect|(data|information) (we|you) collect|what we collect|personal data we collect/i.test(
+        s.heading,
+      ),
   );
   const items: PolicyItem[] = [];
   if (collectIdx >= 0) {

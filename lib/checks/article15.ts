@@ -21,6 +21,10 @@ export interface Article15Inputs {
   recipientsVagueOnly: boolean;
   /** The vague phrase quoted, e.g. "trusted partners". */
   recipientsVaguePhrase?: string;
+  /** The reply explicitly says data is shared with no one. That answers
+   *  Art. 15(1)(c) — recipients: none — unless vague sharing is also
+   *  mentioned, in which case the vague mention wins. */
+  recipientsNoneStated?: boolean;
   retentionStated: boolean;
   sourceStated: boolean;
   /** Inferred or third-party data is present (taste profile, ad interests). */
@@ -120,6 +124,15 @@ export function evaluateArticle15(
       "recipients",
       "missing",
       `Mentions “${inputs.recipientsVaguePhrase ?? "partners"}” but names no recipients or types of recipient`,
+    );
+  } else if (inputs.recipientsNoneStated) {
+    // "We share your data with no one" is an answer to Art. 15(1)(c),
+    // not a gap: the recipients are none. The evidence says what was
+    // claimed rather than pretending someone was named.
+    add(
+      "recipients",
+      "found",
+      "The reply states your data is not shared with anyone",
     );
   } else {
     add(

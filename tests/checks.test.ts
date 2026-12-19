@@ -390,3 +390,132 @@ test("redactExample redacts emails and plain strings", () => {
   assert.equal(redactExample("ab"), "a•••");
   assert.equal(redactExample(""), "");
 });
+
+/* ---------- 50-scenario findings, fixed 2026-12-19 ---------- */
+/* docs/FEEDBACK-50-SCENARIOS.md: plain-English replies must not score
+ * missing (B02/B03/B07/B08/B09), vague retention and a contact email
+ * must not score found (B04/B06), heading variants must extract
+ * (C03), identifier holdings must match (C05), and the IP guard must
+ * classify parsed addresses (F03/F04). */
+
+test("extractReplySignals reads plain-English purposes, categories, profiling, source and rights", () => {
+  const s = extractReplySignals(
+    "We process your personal data to operate your account and prevent fraud. " +
+      "This export contains your profile, your messages and your photos. " +
+      "We use profiling to recommend songs you may like. " +
+      "Some of the data in this export came from our advertising partners. " +
+      "You can ask us to correct or delete your data, restrict its use, " +
+      "object at any time, and complain to the ICO.",
+  );
+  assert.equal(s.purposesStated, true);
+  assert.equal(s.categoriesListed, true);
+  assert.equal(s.automatedStated, true);
+  assert.equal(s.sourceStated, true);
+  assert.equal(s.rightsRectify, true);
+  assert.equal(s.rightsErase, true);
+  assert.equal(s.rightsRestrict, true);
+  assert.equal(s.rightsObject, true);
+  assert.equal(s.rightsComplain, true);
+});
+
+test("extractReplySignals: 'as long as necessary' is not a retention period or criteria", () => {
+  assert.equal(
+    extractReplySignals("We keep your data as long as necessary.")
+      .retentionStated,
+    false,
+  );
+  // A criterion tied to the account does count.
+  assert.equal(
+    extractReplySignals("We keep your data as long as your account exists.")
+      .retentionStated,
+    true,
+  );
+  assert.equal(
+    extractReplySignals("We delete account data 90 days after closure.")
+      .retentionStated,
+    true,
+  );
+});
+
+test("extractReplySignals: sharing with no one names no recipient, and answers 15(1)(c)", () => {
+  const s = extractReplySignals(
+    "We do not share your data with anyone; questions go to privacy@acme.example.",
+  );
+  assert.equal(s.recipientsNamed, false);
+  assert.equal(s.recipientsNoneStated, true);
+
+  const inputs = {
+    ...seedArticle15Inputs(),
+    recipientsNamed: false,
+    recipientsCategoriesSpecific: false,
+    recipientsVagueOnly: false,
+    recipientsNoneStated: true,
+  };
+  const rows = evaluateArticle15(inputs);
+  const recipients = rows.find((r) => r.id === "recipients");
+  assert.equal(recipients?.status, "found");
+  assert.match(recipients?.evidence ?? "", /not shared with anyone/);
+
+  // Vague sharing mentioned alongside wins over the none claim.
+  const vagueRows = evaluateArticle15({
+    ...inputs,
+    recipientsVagueOnly: true,
+    recipientsVaguePhrase: "trusted partners",
+  });
+  assert.equal(
+    vagueRows.find((r) => r.id === "recipients")?.status,
+    "missing",
+  );
+});
+
+test("extractPolicy accepts the 'Data we collect' heading variant", () => {
+  const p = extractPolicy(`<html><body>
+<h2>2. Data we collect</h2>
+<h3>2.1 Account data</h3><p>We collect your name and email address.</p>
+<h3>2.2 Usage data</h3><p>We collect records of how you use the app.</p>
+</body></html>`);
+  assert.equal(p.items.length, 2);
+  assert.equal(p.items[0].id, "account_data");
+});
+
+test("evaluatePolicyChecks: device identifiers evidenced by an identifiers holding", () => {
+  const rows = evaluatePolicyChecks(
+    [
+      {
+        id: "device_identifiers",
+        label: "Device identifiers",
+        section: "§3.2",
+        quote: "We collect identifiers for the devices you use.",
+      },
+    ],
+    [{ label: "advertising identifiers", count: 3, files: ["identifiers.json"] }],
+    40,
+  );
+  assert.equal(rows[0].status, "found");
+});
+
+test("isPublicIp blocks 0.0.0.0/8, CGNAT, and every IPv6 loopback spelling", () => {
+  for (const ip of [
+    "0.0.0.0",
+    "0.1.2.3",
+    "100.64.0.1",
+    "100.127.255.255",
+    "::",
+    "::1",
+    "0:0:0:0:0:0:0:1",
+    "0000:0000:0000:0000:0000:0000:0000:0001",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "fe80::1",
+    "febf::1",
+    "fd00::1",
+    "ff02::1",
+    "2001:db8::1",
+    "64:ff9b::a9fe:a9fe", // NAT64 embedding 169.254.169.254
+  ]) {
+    assert.equal(isPublicIp(ip), false, ip);
+  }
+  for (const ip of ["100.128.0.1", "8.8.8.8", "2606:4700:4700::1111"]) {
+    assert.equal(isPublicIp(ip), true, ip);
+  }
+});

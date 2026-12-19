@@ -19,7 +19,7 @@ const POLICY_KEYWORDS: Record<string, RegExp[]> = {
   playlists: [/playlists/i],
   payment_history: [/payments/i],
   ad_interests: [/ads_targeting/i, /ad[- ]?interest/i],
-  device_identifiers: [/device/i],
+  device_identifiers: [/device/i, /identif/i],
   precise_location: [/location/i],
   voice_search_recordings: [/voice/i],
 };

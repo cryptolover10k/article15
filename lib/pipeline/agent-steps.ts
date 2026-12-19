@@ -372,6 +372,13 @@ export async function runAgentSteps(job: Job, sandbox: Sandbox): Promise<void> {
     holdings,
     job.fileCount,
   );
+  if (policy.fetched && policy.items.length === 0) {
+    // A fetched policy that yields no data types must not silently
+    // drop the comparison (finding C03): say so in the report.
+    notes.push(
+      "The privacy policy was fetched, but no data types could be extracted from it, so the policy-versus-export comparison was skipped.",
+    );
+  }
   for (const pc of policyChecks) {
     if (pc.status === "missing") {
       log("missing", pc.label, `policy ${pc.section} — not in the export`);
@@ -404,6 +411,7 @@ export async function runAgentSteps(job: Job, sandbox: Sandbox): Promise<void> {
     recipientsCategoriesSpecific: signals.recipientsCategoriesSpecific,
     recipientsVagueOnly: signals.recipientsVagueOnly,
     recipientsVaguePhrase: signals.recipientsVaguePhrase,
+    recipientsNoneStated: signals.recipientsNoneStated,
     retentionStated: signals.retentionStated,
     sourceStated: signals.sourceStated,
     inferredOrThirdPartyPresent:

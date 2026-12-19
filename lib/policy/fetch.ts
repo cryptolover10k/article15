@@ -22,43 +22,96 @@ const MAX_BYTES = 5 * 1024 * 1024; // 5 MB, spec §3.3.
 const TIMEOUT_MS = 10_000; // 10 s, spec §3.3.
 const MAX_REDIRECTS = 3;
 
+/** True when the IPv4 address (as four octets) is public and routable.
+ *  Blocks private, loopback, link-local, CGNAT shared space,
+ *  benchmarking, documentation, multicast and reserved ranges. */
+function isPublicIpv4Octets(a: number, b: number, c: number): boolean {
+  if (a === 0) return false; // 0.0.0.0/8 "this host" (incl. 0.0.0.0)
+  if (a === 10) return false; // 10/8 private
+  if (a === 100 && b >= 64 && b <= 127) return false; // 100.64/10 CGNAT
+  if (a === 127) return false; // 127/8 loopback
+  if (a === 169 && b === 254) return false; // 169.254/16 link-local
+  if (a === 172 && b >= 16 && b <= 31) return false; // 172.16/12 private
+  if (a === 192 && b === 0 && c === 2) return false; // 192.0.2/24 TEST-NET-1
+  if (a === 192 && b === 0 && c === 0) return false; // 192.0.0/24
+  if (a === 192 && b === 168) return false; // 192.168/16 private
+  if (a === 198 && (b === 18 || b === 19)) return false; // 198.18/15 benchmarking
+  if (a === 198 && b === 51 && c === 100) return false; // 198.51.100/24 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return false; // 203.0.113/24 TEST-NET-3
+  if (a >= 224) return false; // multicast + reserved
+  return true;
+}
+
+/** Parse an IPv6 address into its eight 16-bit groups, or null when it
+ *  does not parse. Handles "::" compression and an embedded IPv4 tail
+ *  ("::ffff:192.0.2.1"). Judging the parsed address — instead of
+ *  matching string prefixes — catches every spelling of loopback and
+ *  unique-local, e.g. the expanded "0:0:0:0:0:0:0:1" (finding F04). */
+function parseIpv6(ip: string): number[] | null {
+  let rest = ip.toLowerCase().split("%")[0]; // drop any zone id
+  // Embedded IPv4 tail counts as two groups.
+  const v4Tail = rest.match(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  let tailGroups: number[] = [];
+  if (v4Tail) {
+    const octets = v4Tail.slice(1).map(Number);
+    if (octets.some((o) => o > 255)) return null;
+    tailGroups = [(octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
+    rest = rest.slice(0, rest.length - v4Tail[0].length);
+    if (rest.endsWith(":") && !rest.endsWith("::")) rest = rest.slice(0, -1);
+    if (rest === "") rest = "::";
+  }
+  const halves = rest.split("::");
+  if (halves.length > 2) return null;
+  const parseHalf = (half: string): number[] | null => {
+    if (half === "") return [];
+    const groups: number[] = [];
+    for (const part of half.split(":")) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+      groups.push(parseInt(part, 16));
+    }
+    return groups;
+  };
+  const head = parseHalf(halves[0]);
+  if (head === null) return null;
+  let groups: number[];
+  if (halves.length === 2) {
+    const tail = parseHalf(halves[1]);
+    if (tail === null) return null;
+    const missing = 8 - tailGroups.length - head.length - tail.length;
+    if (missing < 1) return null; // "::" must stand for at least one group
+    groups = [...head, ...Array(missing).fill(0), ...tail, ...tailGroups];
+  } else {
+    groups = [...head, ...tailGroups];
+  }
+  return groups.length === 8 ? groups : null;
+}
+
 /** True when the IP is a public, routable address. Blocks private,
  *  loopback, link-local, CGNAT, documentation and multicast ranges. */
 export function isPublicIp(ip: string): boolean {
-  const version = isIP(ip);
+  const version = isIP(ip.split("%")[0]);
   if (version === 4) {
     const [a, b, c] = ip.split(".").map(Number);
-    if (a === 10) return false; // 10/8
-    if (a === 127) return false; // 127/8 loopback
-    if (a === 169 && b === 254) return false; // 169.254/16 link-local
-    if (a === 172 && b >= 16 && b <= 31) return false; // 172.16/12
-    if (a === 192 && b === 0 && c === 2) return false; // 192.0.2/24 TEST-NET-1
-    if (a === 192 && b === 0 && c === 0) return false; // 192.0.0/24
-    if (a === 192 && b === 168) return false; // 192.168/16
-    if (a === 198 && (b === 18 || b === 19)) return false; // 198.18/15 CGNAT
-    if (a === 198 && b === 51 && c === 100) return false; // 198.51.100/24 TEST-NET-2
-    if (a === 203 && b === 0 && c === 113) return false; // 203.0.113/24 TEST-NET-3
-    if (a >= 224) return false; // multicast + reserved
-    return true;
+    return isPublicIpv4Octets(a, b, c);
   }
   if (version === 6) {
-    const lower = ip.toLowerCase();
-    if (lower === "::1" || lower === "::") return false;
-    if (
-      lower.startsWith("fe8") ||
-      lower.startsWith("fe9") ||
-      lower.startsWith("fea") ||
-      lower.startsWith("feb")
-    ) {
-      return false; // fe80::/10 link-local
+    const g = parseIpv6(ip);
+    if (g === null) return false;
+    const isAllZero = g.every((x) => x === 0);
+    if (isAllZero) return false; // :: unspecified
+    if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return false; // ::1 loopback, any spelling
+    if ((g[0] & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
+    if ((g[0] & 0xfe00) === 0xfc00) return false; // fc00::/7 unique-local
+    if ((g[0] & 0xff00) === 0xff00) return false; // ff00::/8 multicast
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return false; // 2001:db8::/32 documentation
+    // IPv4-mapped (::ffff:a.b.c.d, either spelling): judge the v4 part.
+    if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) {
+      return isPublicIpv4Octets(g[6] >> 8, g[6] & 0xff, g[7] >> 8);
     }
-    if (lower.startsWith("fc") || lower.startsWith("fd")) {
-      return false; // fc00::/7 unique-local
-    }
-    if (lower.startsWith("2001:db8")) return false; // documentation
-    if (lower.startsWith("::ffff:")) {
-      // IPv4-mapped: judge the v4 part.
-      return isPublicIp(lower.slice("::ffff:".length));
+    // NAT64 well-known prefix (64:ff9b::/96) embeds an IPv4 address in
+    // the last 32 bits: judge the embedded address.
+    if (g[0] === 0x0064 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) {
+      return isPublicIpv4Octets(g[6] >> 8, g[6] & 0xff, g[7] >> 8);
     }
     return true;
   }

@@ -290,3 +290,22 @@ test("mailtoHref includes the body when short, subject only when over ~1,800 cha
   );
   assert.equal(long.bodyTooLong, true);
 });
+
+/* ---------- 50-scenario findings, fixed 2026-12-19 ---------- */
+
+test("buildLetter with include: [] means all items, never a completeness claim", () => {
+  const letter = buildLetter(seedReport(), { tone: "neutral", include: [] });
+  assert.equal(letter.items.length, 5);
+  assert.ok(!letter.body.includes("appears to contain the information"));
+});
+
+test("grouped policy sections sort §3.2 before §3.10", () => {
+  const report = seedReport();
+  report.policyChecks = [
+    { id: "precise_location", label: "Precise location", section: "§3.10", quote: "q", status: "missing", evidence: "Not in any of the 87 files", files: [] },
+    { id: "device_identifiers", label: "Device identifiers", section: "§3.2", quote: "q", status: "missing", evidence: "Not in any of the 87 files", files: [] },
+  ];
+  const grouped = letterItems(report).find((i) => i.id === "policy_missing");
+  assert.ok(grouped);
+  assert.ok(grouped.text.includes("(§3.2, §3.10)"), grouped.text);
+});

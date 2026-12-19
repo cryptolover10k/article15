@@ -4,7 +4,9 @@ I ran 50 scenarios against Article 15's deterministic core on
 2026-12-19 and recorded what held up and what did not. Result:
 **36 of 50 pass, 14 fail.** Every failure below is a finding I am
 leaving on record, not a scenario I tuned until it passed. I changed
-no production code in this run.
+no production code in this run. Later the same day I fixed all 14
+findings; the fixes, and the two judgment calls inside them, are
+recorded at the end of this document. The harness now passes 50 of 50.
 
 ## What I ran, and what I did not
 
@@ -228,8 +230,81 @@ rejection, got acceptance.
    identifier-named files, sort policy sections numerically by
    component, and reject empty entry names in zip safety.
 
+## Fixes (2026-12-19)
+
+I fixed all 14 findings the same day, in code rather than by
+weakening scenario expectations. The harness now passes **50 of 50**
+and the unit suites pass **48 of 48** (the original 39 plus 9 new
+tests pinning the fixed behaviours). The Tunewave sample outcome did
+not move: the pinned seed tests still score exactly 9 found /
+6 missing / 1 unclear = 16, and the letter still asks for 5 items —
+widening the patterns flipped no seed status.
+
+- **B02, B03, B07, B08, B09 (plain English).** I broadened the
+  signal patterns in `lib/checks/reply-signals.ts`: purposes now
+  match "process your personal data to…", categories match "this
+  export contains…", automated matches the word "profiling" (the
+  activity — a "taste profile" merely existing in the export still
+  does not count, which is what keeps the sample's automated row
+  honestly missing), source matches "came from our advertising
+  partners", and rights match correct/delete/object plus named
+  regulators (ICO, information commissioner, data protection
+  authority, ombudsman).
+- **B04 (vague retention).** Judgment call, recorded: bare "as long
+  as necessary" no longer counts as a stated period or criteria,
+  because Article 15(1)(d) asks for one of those two things and the
+  phrase gives neither. "As long as your account exists" does count
+  — it is a criterion. Deletion wording with a period ("delete
+  account data 90 days after closure") also counts now.
+- **B06 (contact email as recipient).** An email in a share sentence
+  now names a recipient only when the sentence affirms sharing and
+  the address is not framed as a contact inbox; a negated sentence
+  names nobody. Judgment call, recorded: an explicit "we share your
+  data with no one" now counts as answering Article 15(1)(c) — the
+  recipients are none — with evidence wording that says exactly that
+  ("The reply states your data is not shared with anyone") rather
+  than pretending someone was named. If vague sharing ("trusted
+  partners") is mentioned as well, the vague mention wins and the
+  row stays missing.
+- **F03, F04 (IP guard).** `isPublicIp` now blocks 0.0.0.0/8 and
+  100.64.0.0/10, and IPv6 addresses are parsed into their eight
+  groups before judging, so every spelling of loopback (compressed,
+  expanded, zero-padded), link-local, unique-local, multicast and
+  documentation ranges is caught. IPv4-mapped and NAT64-embedded
+  addresses are judged by the IPv4 address inside them. I also
+  corrected a comment that called the benchmarking range CGNAT.
+- **E03 (empty letter selection).** `buildLetter` now treats
+  `include: []` as all items, as the interface comment always
+  promised. An empty selection can no longer produce a letter
+  claiming the reply is complete. The letter screen could reach
+  this state by unticking every item; it now shows the full letter
+  again instead of a false thank-you.
+- **C03 (policy heading variant).** Extraction accepts "Data we
+  collect", "Information we collect" and "What we collect" alongside
+  the original phrasing. And when a fetched policy still yields zero
+  data types, the report now carries a note saying the
+  policy-versus-export comparison was skipped, instead of the
+  comparison silently disappearing.
+- **C05 (identifiers keyword).** The `device_identifiers` keyword
+  table also matches identifier-named holdings and files
+  (`identifiers.json`, "advertising identifiers"). Identifiers
+  present are identifiers present; the sample has no such holding,
+  so its device-identifiers row stays missing, honestly.
+- **E07 (section order).** Policy sections sort numerically by
+  component, so §3.2 comes before §3.10 in the grouped letter item.
+- **D10 (empty entry name).** Zip safety rejects an entry whose name
+  is empty or only whitespace.
+
+What I deliberately did not change: the observations above (empty
+export scoring source as found, duplicate/nested entries accepted,
+symlink entries uninspected, support-email fallback) remain open
+decisions, and the longer-term idea from recommendation 1 — letting
+the agent record signals backed by a quoted span — is still future
+work. The patterns are broader now, but they are still patterns.
+
 ## Re-running
 
 `npm run scenarios:exports` prints one line per scenario, category
-subtotals and the failure list, and exits 1 while any finding above
-remains open. `npm test` runs the 39 unit tests, which pass.
+subtotals and the failure list, and exits 1 while any scenario
+fails. After the fixes above it passes 50 of 50 and exits 0.
+`npm test` runs the 48 unit tests, which pass.

@@ -265,3 +265,8 @@ test("checkZipEntries allows a directory entry with zero sizes", () => {
   const result = checkZipEntries([entry("folder/", 0, 0)]);
   assert.equal(result.ok, true);
 });
+
+test("checkZipEntries rejects an entry with an empty name", () => {
+  const result = checkZipEntries([entry("", 100, 50), entry("ok.json", 10)]);
+  assert.equal(result.ok, false);
+});

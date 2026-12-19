@@ -24,7 +24,9 @@ export interface LetterItem {
 
 export interface LetterOptions {
   tone: LetterTone;
-  /** Item ids to include. Undefined (or empty handling) means all. */
+  /** Item ids to include. Undefined or empty means all items — an
+   *  empty selection must never produce a letter claiming the reply
+   *  is complete (50-scenario feedback, finding E03). */
   include?: string[];
   name?: string;
   email?: string;
@@ -91,9 +93,24 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-function sectionNumber(section: string): number {
-  const m = section.match(/[\d.]+/);
-  return m ? parseFloat(m[0]) : 0;
+/** Compare policy section references ("§3.2", "§3.10") numerically by
+ *  component, so §3.2 sorts before §3.10 — parsing "3.10" as the float
+ *  3.1 inverted them (finding E07). Sections with no number sort last. */
+function compareSections(a: string, b: string): number {
+  const parts = (s: string): number[] | null => {
+    const m = s.match(/\d+(?:\.\d+)*/);
+    return m ? m[0].split(".").map(Number) : null;
+  };
+  const pa = parts(a);
+  const pb = parts(b);
+  if (pa === null && pb === null) return 0;
+  if (pa === null) return 1;
+  if (pb === null) return -1;
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
 }
 
 /** All letter items for a report, in report order: missing/unclear
@@ -122,7 +139,7 @@ export function letterItems(report: Report): LetterItem[] {
   const missingPolicy = report.policyChecks
     .filter((c) => c.status !== "found")
     .slice()
-    .sort((a, b) => sectionNumber(a.section) - sectionNumber(b.section));
+    .sort((a, b) => compareSections(a.section, b.section));
   if (missingPolicy.length > 0) {
     const nouns = missingPolicy.map(
       (c) => POLICY_NOUNS[c.id] ?? c.label.toLowerCase(),
@@ -144,11 +161,12 @@ function lawPhrase(report: Report): string {
 }
 
 /** Build the letter. Only the ids in `opts.include` are listed,
- *  renumbered from 1 (spec §9). */
+ *  renumbered from 1 (spec §9). An undefined or empty `include` means
+ *  every item, per the LetterOptions contract. */
 export function buildLetter(report: Report, opts: LetterOptions): Letter {
   const allItems = letterItems(report);
   const items =
-    opts.include === undefined
+    opts.include === undefined || opts.include.length === 0
       ? allItems
       : allItems.filter((item) => opts.include!.includes(item.id));
 

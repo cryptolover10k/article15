@@ -55,6 +55,12 @@ export function checkZipEntries(entries: ZipEntryInfo[]): ZipSafetyCheck {
   }
   let total = 0;
   for (const entry of entries) {
+    if (entry.name.trim() === "") {
+      return {
+        ok: false,
+        reason: "Archive contains an entry with an empty name.",
+      };
+    }
     if (isAbsolutePath(entry.name)) {
       return {
         ok: false,

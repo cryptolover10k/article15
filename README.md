@@ -4,7 +4,7 @@
 
 [![Agent Stack 48](https://img.shields.io/badge/Agent%20Stack%2048-Specialized%20AI%20Agents%20%2B%20Human%2BTech%20Week-12161c)](#for-the-judges)
 [![live](https://img.shields.io/badge/live-article15.govmind.xyz-1f7a4d)](https://article15.govmind.xyz)
-[![tests](https://img.shields.io/badge/tests-39%20passing-1f7a4d)](#run-it-yourself)
+[![tests](https://img.shields.io/badge/tests-48%20passing-1f7a4d)](#run-it-yourself)
 [![Sandcovery](https://img.shields.io/badge/sandbox-Sandcovery%20deny__all-e4572e)](#every-sandcovery-feature-it-uses)
 [![license](https://img.shields.io/badge/license-MIT-12161c)](LICENSE)
 
@@ -82,7 +82,7 @@ Each finding links to the section, test or code that backs it.
    items (the three policy gaps travel as one), each citing its Article 15 basis or policy section, with a
    one-month reply deadline. A test pins the count and the grouping.
    [`lib/letter/template.ts`](lib/letter/template.ts), [`tests/letter.test.ts`](tests/letter.test.ts)
-7. **39 of 39 tests pass with no keys and nothing to install.** Checks engine, letter generator and zip safety
+7. **48 of 48 tests pass with no keys and nothing to install.** Checks engine, letter generator and zip safety
    run on Node's built-in test runner against the seeded sample. I re-ran them while writing this README.
    [Run it yourself](#run-it-yourself)
 
@@ -110,7 +110,7 @@ Each finding links to the section, test or code that backs it.
 | Live sample run | About **35 seconds** end to end on [article15.govmind.xyz](https://article15.govmind.xyz), no account; the demo video is a real recording of one |
 | Agent budget per check | Max **40 tool calls**, max **8 `run_python`** runs, **6-minute** wall clock; on any limit it finishes with what it knows and marks the rest unclear |
 | Sandbox | Network denied (`deny_all`, verified live), **20-minute TTL**, destroyed on finish/cancel/timeout; agent code capped at **60 s** and **200 KB** of output per run |
-| Unit tests | **39 of 39 passing** (14 checks, 13 letter, 12 zip safety), Node's built-in runner, no keys needed |
+| Unit tests | **48 of 48 passing** (20 checks, 15 letter, 13 zip safety), Node's built-in runner, no keys needed |
 
 ### Check it yourself in 90 seconds
 
@@ -121,7 +121,7 @@ Each finding links to the section, test or code that backs it.
    [Honest limits](#honest-limits)).
 2. On the report, check the score grid: **9 of 16**, with device identifiers, precise location and voice search
    recordings listed as missing. Then open the letter: **5 items**, each with its clause, ready to copy.
-3. Clone this repo and run `npm test`: **39 of 39** pass with no API keys and nothing to install, including the
+3. Clone this repo and run `npm test`: **48 of 48** pass with no API keys and nothing to install, including the
    test that pins the sample score at exactly 9 found / 6 missing / 1 unclear.
 
 ### For the judges
@@ -132,7 +132,7 @@ Technology**.
 
 | Judged on | Where to see it |
 |---|---|
-| **Technical execution** | A real agent loop with tools ([`lib/agent/`](lib/agent)) working inside a network-off Sandcovery sandbox; deterministic checks engine ([`lib/checks/`](lib/checks)); 5-step pipeline streamed over Server-Sent Events; 39/39 tests. [How it runs](#how-it-runs) |
+| **Technical execution** | A real agent loop with tools ([`lib/agent/`](lib/agent)) working inside a network-off Sandcovery sandbox; deterministic checks engine ([`lib/checks/`](lib/checks)); 5-step pipeline streamed over Server-Sent Events; 48/48 tests. [How it runs](#how-it-runs) |
 | **Innovation** | The agent writes and runs its own parser for a format it has never seen, inside the sandbox, and turns an undocumented binary file into evidence. The reply is checked against the law *and* the company's own privacy policy. [What only Article 15 does](#what-only-article-15-does) |
 | **Practical utility** | Anyone who has ever received a data-export ZIP can run the sample in ~35 seconds with no account, then check their own export and leave with a clause-cited follow-up letter they send themselves. [Check it yourself in 90 seconds](#check-it-yourself-in-90-seconds) |
 | **Demonstrated functionality** | Live at [article15.govmind.xyz](https://article15.govmind.xyz); [demo video](https://youtu.be/TUgDkQMAxME) is a real screen recording of a live sample run (synthetic narration, disclosed). Every number in [Measured](#measured) traces to the seed, a test, or the live site |
@@ -333,7 +333,7 @@ Environment (see `.env.example`):
 | `APP_BASE_URL` | Public base URL of the deployment, e.g. `https://article15.govmind.xyz` |
 
 ```sh
-npm test               # 39 unit tests (checks, letter, zip safety — node:test, no keys needed)
+npm test               # 48 unit tests (checks, letter, zip safety — node:test, no keys needed)
 npm run build          # production build
 npm run seed -- --small  # tiny 10-file fixture in seed/fixture/ for fast local tests
 ```
@@ -357,8 +357,9 @@ generated first (`npm run seed`); it reports that clearly if the seed is missing
 | `lib/parsers/` | Built-in Python parsers (Spotify, Instagram, Google Takeout, generic, unknown-format sniffer) that run inside the sandbox |
 | `lib/zip-safety.ts` | Zip-bomb and path-traversal guards |
 | `scripts/make-seed.ts` | The deterministic Tunewave sample generator |
+| `scripts/export-scenarios.ts` | 50 deterministic scenarios over the core logic (`npm run scenarios:exports`); findings and fixes in [`docs/FEEDBACK-50-SCENARIOS.md`](docs/FEEDBACK-50-SCENARIOS.md) |
 | `seed/` | The fictional Tunewave privacy policy and a small test fixture |
-| `tests/` | 39 unit tests: checks (14), letter (13), zip safety (12) |
+| `tests/` | 48 unit tests: checks (20), letter (15), zip safety (13) |
 | `docs/DEPLOY.md` | Deployment guide: env vars, domain, seed-at-build, Vercel limits |
 
 ## Team, licence, hackathon
