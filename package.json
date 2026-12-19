@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test tests/*.test.ts",
+    "scenarios:exports": "node scripts/export-scenarios.ts",
     "seed": "node scripts/make-seed.ts",
     "vercel-build": "npm run seed && next build"
   },
